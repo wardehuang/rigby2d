@@ -29,9 +29,11 @@ Serves the Model Context Protocol over stdin/stdout for AI assistants.
   --help         Show this help.
   --version      Show the version.
 
-Read:  inspect_project, describe_rig, describe_animation, sample_pose, validate_project
+Read:  inspect_project, describe_rig, describe_animation, describe_mesh, sample_pose,
+       validate_project
 Write: convert_project, add_bone, set_bone_setup, add_animation, set_bone_key,
-       delete_bone_key, set_attachment_key, set_event_key`;
+       delete_bone_key, set_attachment_key, set_slot_color_key, delete_slot_color_key,
+       set_deform_key, delete_deform_key, set_event_key`;
 
 function parseArgs(argv) {
   const roots = [];
@@ -74,9 +76,9 @@ async function main() {
     version,
     instructions:
       'Tools for Rigby2D 2D skeletal animation projects: .rigby work files and skeleton .json / .skel exports. ' +
-      'Start with inspect_project, use describe_rig and describe_animation for structure, sample_pose to evaluate poses with the runtime ' +
+      'Start with inspect_project, use describe_rig, describe_animation and describe_mesh (vertex indexes and world positions for deform edits) for structure, sample_pose to evaluate poses with the runtime ' +
       '(world coordinates, Y up, degrees), validate_project to find problems and convert_project to write other formats. ' +
-      'Editing tools (add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_event_key) ' +
+      'Editing tools (add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_slot_color_key, delete_slot_color_key, set_deform_key, delete_deform_key, set_event_key) ' +
       'save the file they are given in its own format, or a copy when output is set; check results with sample_pose or validate_project. ' +
       '.rigby work files also hold the workspace (set_workspace), film output settings (set_output), the pose library (save_pose, apply_pose), ' +
       'face controls (add_face_control, set_face_control), and audio tracks with lip-sync (add_audio_track, lip_sync); inspect_project lists them. ' +

@@ -272,6 +272,63 @@ function describeAnimation(doc, anim) {
   };
 }
 
+/** The runtime pose of `anim` at `time` (the setup pose when `anim` is null), with `skinName` (null = default skin) active while it is applied. */
+export function poseAt(doc, anim, time, skinName) {
+  const active = doc.skin;
+  doc.skin = skinName;
+  try {
+    const pose = new Pose(doc);
+    pose.reset(doc);
+    if (anim) pose.apply(doc, anim, time, 1);
+    pose.updateWorld(doc);
+    return pose;
+  } finally {
+    doc.skin = active;
+  }
+}
+
+/** The mesh named by { slot, attachment, skin } ('default' or no skin = the default skin): { slotIndex, att, skinName }. Only meshes: linked meshes share their parent's vertices and are not supported. */
+export function meshTarget(doc, { slot, attachment, skin }) {
+  const slotIndex = doc.slots.findIndex((s) => s.name === slot);
+  if (slotIndex < 0) throw new ToolError(`No slot '${slot}'. Slots: ${doc.slots.map((s) => s.name).join(', ') || 'none'}.`);
+  const skinName = skin === undefined || skin === 'default' ? null : skin;
+  if (skinName !== null && !doc.findSkin(skinName)) throw new ToolError(`No skin '${skin}'. Skins: default, ${doc.skins.map((s) => s.name).join(', ')}.`);
+  const list = doc.skinAttachments(slotIndex, skinName);
+  const att = list.find((a) => a.name === attachment);
+  if (!att) throw new ToolError(`Slot '${slot}' has no attachment '${attachment}' in skin '${skinName ?? 'default'}'. Attachments: ${list.map((a) => a.name).join(', ') || 'none'}.`);
+  if (att.type !== 'mesh') throw new ToolError(`Attachment '${attachment}' is a ${att.type ?? 'region'}, not a mesh. Only meshes can be read or deformed here (linked meshes are not supported).`);
+  return { slotIndex, att, skinName };
+}
+
+/** One mesh as data for deform edits: world-space vertices (setup pose, or an animation at a time), hull, triangles and, for weighted meshes, the bones of each vertex. */
+function describeMesh(doc, { slot, attachment, skin, animation, time = 0 }) {
+  const { slotIndex, att, skinName } = meshTarget(doc, { slot, attachment, skin });
+  const anim = animation === undefined ? null : findAnimation(doc, animation);
+  const pose = poseAt(doc, anim, time, skinName);
+  const flat = pose.worldVertices(doc, slotIndex, att);
+  const vertices = [];
+  for (let i = 0; i < flat.length / 2; i++) {
+    vertices.push({
+      index: i,
+      x: round(flat[2 * i], 2),
+      y: round(flat[2 * i + 1], 2),
+      ...(att.weights ? { bones: att.weights[i].map((w) => ({ bone: doc.bones[w.bone].name, weight: round(w.weight, 3) })) } : {}),
+    });
+  }
+  return {
+    slot,
+    attachment: att.name,
+    skin: skinName ?? 'default',
+    animation: anim?.name ?? null,
+    time: round(time),
+    vertexCount: vertices.length,
+    weighted: Boolean(att.weights),
+    hull: att.hull,
+    triangles: att.triangles,
+    vertices,
+  };
+}
+
 function findAnimation(doc, name) {
   const anim = doc.animations.find((a) => a.name === name);
   if (!anim) throw new ToolError(`No animation '${name}'. Animations: ${doc.animations.map((a) => a.name).join(', ') || 'none'}.`);
@@ -659,6 +716,26 @@ export function createTools(ws) {
       },
       annotations: READ_ONLY,
       handler: async ({ path: p, ...opts }) => samplePose((await load(p)).doc, opts),
+    },
+    {
+      name: 'describe_mesh',
+      title: 'Describe mesh',
+      description: 'Show one mesh attachment as data for deform edits: every vertex with its index and world position (Y up), the hull vertex count, the triangles, and for weighted meshes the bones and weights of each vertex. Evaluated in the setup pose, or with an animation at a time (so earlier deform keys and animated bones are included). Use the indexes and positions with set_deform_key. Only meshes, not linked meshes.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH,
+          slot: { type: 'string', description: 'Slot name.' },
+          attachment: { type: 'string', description: 'Mesh attachment name.' },
+          skin: { type: 'string', description: 'Skin that holds the mesh (default: the default skin).' },
+          animation: { type: 'string', description: 'Animation to apply. Omit for the setup pose.' },
+          time: { type: 'number', minimum: 0, description: 'Time in seconds (default 0).' },
+        },
+        required: ['path', 'slot', 'attachment'],
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+      handler: async ({ path: p, ...opts }) => describeMesh((await load(p)).doc, opts),
     },
     {
       name: 'validate_project',

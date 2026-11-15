@@ -88,6 +88,10 @@ all of its parameters, generated from the server itself.
 | `set_bone_key` | Sets a rotate, translate, scale or shear key at a time, with a curve to the next key: `linear`, `stepped`, `easeIn`, `easeOut`, `easeInOut`, or a custom cubic bezier `[cx1, cy1, cx2, cy2]` (as in CSS `cubic-bezier()`; cx1 and cx2 within 0..1). Replaces a key at the same time. |
 | `delete_bone_key` | Deletes a bone key at a time. |
 | `set_attachment_key` | Shows an attachment of a slot from a time on (image swap), or hides it. |
+| `set_slot_color_key` | Sets a slot color key at a time: `color` (RGBA, `#rrggbb` or `#rrggbbaa`, the default channel), `rgb` (color only) or `alpha` (opacity only, 0 to 1), with a curve to the next key. Use it for fades and tint changes. Values are the tint itself, not relative to the setup. `rgb` and `alpha` keys need skeleton JSON 4.x; binary `.skel` and JSON 3.8 only hold `color`. |
+| `delete_slot_color_key` | Deletes a slot color key (`color`, `rgb` or `alpha`) at a time. |
+| `set_deform_key` | Moves mesh vertices at a time by keying deform offsets: `moves` is a list of `{ index, x, y }` that puts each vertex at a world position (Y up), measured against the pose the animation already gives at that time; weighted meshes are moved through each of their bones. Meshes only, not linked meshes. Find vertex indexes with `describe_mesh`. Replaces the key at the same time; takes a `curve` like `set_bone_key`. |
+| `delete_deform_key` | Deletes a mesh's deform key at a time. |
 | `set_event_key` | Fires an event at a time, creating the event definition if needed. Replaces the same event at the same time. |
 | `add_constraint` | Adds an IK, transform, path, physics or slider constraint, applied after the others. A transform constraint keeps its bones where they are (offsets are worked out for you); physics makes one constraint per bone. Settings use skeleton JSON 4.3 spelling. |
 | `set_constraint` | Changes a constraint's settings (`null` removes one), renames it (keys and skins follow) or moves it in the application order. |

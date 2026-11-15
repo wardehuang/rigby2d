@@ -9,7 +9,7 @@ root folders. Editing tools save the file in its own format, or a copy when `out
 
 <!-- generated:mcp-tools -->
 
-The server has **61 tools**. Parameters marked **required** must be given; the others are optional.
+The server has **66 tools**. Parameters marked **required** must be given; the others are optional.
 
 ### `inspect_project`
 
@@ -46,6 +46,19 @@ Evaluate the skeleton with the Rigby2D runtime: the setup pose, or an animation 
 | `animation` | string | Animation to apply. Omit for the setup pose. |
 | `time` | number | Time in seconds (default 0). |
 | `skin` | string | Skin to show (default 'default'). |
+
+### `describe_mesh`
+
+Show one mesh attachment as data for deform edits: every vertex with its index and world position (Y up), the hull vertex count, the triangles, and for weighted meshes the bones and weights of each vertex. Evaluated in the setup pose, or with an animation at a time (so earlier deform keys and animated bones are included). Use the indexes and positions with set_deform_key. Only meshes, not linked meshes. *Read only.*
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
+| `slot` **required** | string | Slot name. |
+| `attachment` **required** | string | Mesh attachment name. |
+| `skin` | string | Skin that holds the mesh (default: the default skin). |
+| `animation` | string | Animation to apply. Omit for the setup pose. |
+| `time` | number | Time in seconds (default 0). |
 
 ### `validate_project`
 
@@ -197,6 +210,69 @@ Show an attachment in a slot from a time on in an animation (an image swap), or 
 | `time` **required** | number |  |
 | `attachment` | string | Attachment to show (see describe_rig). |
 | `hide` | boolean | Hide the attachment instead. |
+
+### `set_slot_color_key`
+
+Set a color key on a slot in an animation (replacing a key at the same time): a tint that fades or changes over time. The key value is the slot tint itself, not relative to the setup. channel 'color' (default) keys RGBA together with `color` as #rrggbb (opaque) or #rrggbbaa, so a fade-in is #ffffff00 at the start and #ffffffff later. channel 'rgb' keys only the color (#rrggbb) and leaves opacity alone. channel 'alpha' keys only opacity with `alpha` from 0 (transparent) to 1 (opaque). 'rgb' and 'alpha' keys need skeleton JSON 4.x and cannot be written to binary .skel, so prefer 'color' when the animation is exported to .skel or JSON 3.8. curve shapes the change to the next key. The animation grows to include the key. Saves the project.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
+| `output` | string | Save to this file instead of changing the input (same format as the input, inside the workspace). |
+| `overwrite` | boolean | Replace `output` if it already exists (default false). |
+| `animation` **required** | string | Animation name. |
+| `slot` **required** | string | Slot name. |
+| `channel` | `'color'`, `'rgb'`, `'alpha'` | 'color' (RGBA, default), 'rgb' or 'alpha'. |
+| `time` **required** | number | Seconds. |
+| `color` | string | channel 'color': #rrggbb or #rrggbbaa; channel 'rgb': #rrggbb. |
+| `alpha` | number | channel 'alpha': 0 transparent to 1 opaque. |
+| `curve` | `'linear'`, `'stepped'`, `'easeIn'`, `'easeOut'`, `'easeInOut'` or list of number | Interpolation to the next key: 'linear' (default), 'stepped', 'easeIn', 'easeOut', 'easeInOut', or a custom cubic bezier [cx1, cy1, cx2, cy2] with control points in key-to-key space (time 0..1 on x, value 0..1 on y; x must stay within 0..1), as in CSS cubic-bezier(). |
+
+### `delete_slot_color_key`
+
+Delete the key of a slot color channel (color, rgb or alpha) at a time in an animation. Saves the project.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
+| `output` | string | Save to this file instead of changing the input (same format as the input, inside the workspace). |
+| `overwrite` | boolean | Replace `output` if it already exists (default false). |
+| `animation` **required** | string | Animation name. |
+| `slot` **required** | string | Slot name. |
+| `channel` | `'color'`, `'rgb'`, `'alpha'` | 'color' (RGBA, default), 'rgb' or 'alpha'. |
+| `time` **required** | number |  |
+
+### `set_deform_key`
+
+Move mesh vertices at a time in an animation by keying their deform offsets. `moves` is a list of { index, x, y }: vertex `index` is put at world position x, y (Y up, the units of describe_mesh) at that time, measured against the pose the animation already gives there (animated bones and earlier deform keys). Other vertices keep their current deform, so several calls at one time add up. Weighted meshes are moved through each of their bones. Only meshes, not linked meshes. Find vertex indexes and positions with describe_mesh. Replaces the deform key at the same time; curve shapes the change to the next key. The animation grows to include the key. Saves the project.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
+| `output` | string | Save to this file instead of changing the input (same format as the input, inside the workspace). |
+| `overwrite` | boolean | Replace `output` if it already exists (default false). |
+| `animation` **required** | string | Animation name. |
+| `slot` **required** | string | Slot name. |
+| `attachment` **required** | string | Mesh attachment name. |
+| `skin` | string | Skin that holds the mesh (default: the default skin). |
+| `time` **required** | number | Seconds. |
+| `moves` **required** | list of object | Vertices to move: { index, x, y } puts vertex index at world position x, y at this time. |
+| `curve` | `'linear'`, `'stepped'`, `'easeIn'`, `'easeOut'`, `'easeInOut'` or list of number | Interpolation to the next key: 'linear' (default), 'stepped', 'easeIn', 'easeOut', 'easeInOut', or a custom cubic bezier [cx1, cy1, cx2, cy2] with control points in key-to-key space (time 0..1 on x, value 0..1 on y; x must stay within 0..1), as in CSS cubic-bezier(). |
+
+### `delete_deform_key`
+
+Delete the deform key of a mesh at a time in an animation. Saves the project.
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
+| `output` | string | Save to this file instead of changing the input (same format as the input, inside the workspace). |
+| `overwrite` | boolean | Replace `output` if it already exists (default false). |
+| `animation` **required** | string | Animation name. |
+| `slot` **required** | string | Slot name. |
+| `attachment` **required** | string | Mesh attachment name. |
+| `skin` | string | Skin that holds the mesh (default: the default skin). |
+| `time` **required** | number |  |
 
 ### `set_event_key`
 
@@ -400,12 +476,12 @@ Simulate physics constraints over an animation and write the result as ordinary 
 
 ### `batch_edit`
 
-Apply many edits in one call, loading and saving the project once, atomically: all of them are saved, or none. Each operation is { op, ...arguments } where op is one of add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_event_key, add_constraint, set_constraint, delete_constraint, set_constraint_key, set_ik_target_key, add_skin, delete_skin, duplicate_attachment, make_mesh, auto_weight, set_weights, smooth_weights, bake_physics and the arguments are that tool's (without path, output and overwrite). Operations run in order, so later ones can use what earlier ones created (add_animation, then its keys). Much faster than one call per key for building animations. Curves can be presets or a custom bezier [cx1, cy1, cx2, cy2].
+Apply many edits in one call, loading and saving the project once, atomically: all of them are saved, or none. Each operation is { op, ...arguments } where op is one of add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_slot_color_key, delete_slot_color_key, set_deform_key, delete_deform_key, set_event_key, add_constraint, set_constraint, delete_constraint, set_constraint_key, set_ik_target_key, add_skin, delete_skin, duplicate_attachment, make_mesh, auto_weight, set_weights, smooth_weights, bake_physics and the arguments are that tool's (without path, output and overwrite). Operations run in order, so later ones can use what earlier ones created (add_animation, then its keys). Much faster than one call per key for building animations. Curves can be presets or a custom bezier [cx1, cy1, cx2, cy2].
 
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `path` **required** | string | Project file: a .rigby work file or a skeleton .json / .skel export. Relative paths resolve against the first workspace root. |
-| `operations` **required** | list of object | The edits, in order: { op, ...that tool's arguments } with op one of add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_event_key, add_constraint, set_constraint, delete_constraint, set_constraint_key, set_ik_target_key, add_skin, delete_skin, duplicate_attachment, make_mesh, auto_weight, set_weights, smooth_weights, bake_physics. |
+| `operations` **required** | list of object | The edits, in order: { op, ...that tool's arguments } with op one of add_bone, set_bone_setup, add_animation, set_bone_key, delete_bone_key, set_attachment_key, set_slot_color_key, delete_slot_color_key, set_deform_key, delete_deform_key, set_event_key, add_constraint, set_constraint, delete_constraint, set_constraint_key, set_ik_target_key, add_skin, delete_skin, duplicate_attachment, make_mesh, auto_weight, set_weights, smooth_weights, bake_physics. |
 | `output` | string | Save to this file instead of changing the input (same format as the input, inside the workspace). |
 | `overwrite` | boolean | Replace `output` if it already exists (default false). |
 

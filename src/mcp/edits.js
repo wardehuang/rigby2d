@@ -10,12 +10,12 @@ import { Animation, setKey } from '../core/animation.js';
 import { EASE_IN, EASE_IN_OUT, EASE_OUT, LINEAR, STEPPED } from '../core/curve.js';
 import { checkArguments } from './protocol.js';
 import { writeSkeletonBinary } from '../core/binary.js';
-import { writeSkeletonJson } from '../core/interop.js';
+import { hexToColor, writeSkeletonJson } from '../core/interop.js';
 import { findAttachment, makeBone } from '../core/model.js';
 import { transform } from '../core/math.js';
 import { zip } from '../editor/zip.js';
 import { ToolError } from './protocol.js';
-import { PATH, loadProject } from './tools.js';
+import { PATH, loadProject, meshTarget, poseAt } from './tools.js';
 import { constraintTools } from './constrainttools.js';
 import { authoringTools } from './authoring.js';
 
@@ -139,6 +139,23 @@ const extend = (anim, time) => {
 };
 
 export const roundTime = (t) => Math.round(t * 1e6) / 1e6;
+
+/** Slot color channels the MCP edits (two-color channels rgba2 / rgb2 are not exposed). */
+const SLOT_COLOR_CHANNELS = ['color', 'rgb', 'alpha'];
+
+/** Key value of a slot color channel from the call's color / alpha: [r, g, b, a], [r, g, b] or a number (all 0..1). */
+function slotColorValue(channel, { color, alpha }) {
+  if (channel === 'alpha') {
+    if (alpha === undefined) throw new ToolError("An alpha key needs 'alpha' (0 transparent to 1 opaque).");
+    if (color !== undefined) throw new ToolError("An alpha key takes 'alpha', not 'color'.");
+    return alpha;
+  }
+  if (color === undefined) throw new ToolError(`A ${channel} key needs 'color' (#rrggbb${channel === 'color' ? ' or #rrggbbaa' : ''}).`);
+  if (alpha !== undefined) throw new ToolError(`A ${channel} key takes 'color' only. Use channel 'alpha' for opacity, or write it as #rrggbbaa with channel 'color'.`);
+  const m = (channel === 'color' ? /^#?([0-9a-f]{6})([0-9a-f]{2})?$/i : /^#?([0-9a-f]{6})$/i).exec(color);
+  if (!m) throw new ToolError(`color must be ${channel === 'color' ? '#rrggbb or #rrggbbaa' : '#rrggbb'}, got '${color}'.`);
+  return hexToColor(m[1] + (m[2] ?? ''), channel === 'color' ? [1, 1, 1, 1] : [1, 1, 1]);
+}
 
 /** A key's curve argument: a preset name, or a custom cubic bezier [cx1, cy1, cx2, cy2]. */
 export const CURVE = {
@@ -345,6 +362,169 @@ export function createEditTools(ws) {
         keys[i].curve = STEPPED;
         extend(anim, time);
         return { animation: anim.name, slot: args.slot, time, attachment: name };
+      },
+    },
+    {
+      name: 'set_slot_color_key',
+      title: 'Set slot color key',
+      description:
+        "Set a color key on a slot in an animation (replacing a key at the same time): a tint that fades or changes over time. The key value is the slot tint itself, not relative to the setup. channel 'color' (default) keys RGBA together with `color` as #rrggbb (opaque) or #rrggbbaa, so a fade-in is #ffffff00 at the start and #ffffffff later. channel 'rgb' keys only the color (#rrggbb) and leaves opacity alone. channel 'alpha' keys only opacity with `alpha` from 0 (transparent) to 1 (opaque). 'rgb' and 'alpha' keys need skeleton JSON 4.x and cannot be written to binary .skel, so prefer 'color' when the animation is exported to .skel or JSON 3.8. curve shapes the change to the next key. The animation grows to include the key. Saves the project.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ...base,
+          animation: NAME('Animation'),
+          slot: NAME('Slot'),
+          channel: { type: 'string', enum: SLOT_COLOR_CHANNELS, description: "'color' (RGBA, default), 'rgb' or 'alpha'." },
+          time: { type: 'number', minimum: 0, description: 'Seconds.' },
+          color: { type: 'string', description: "channel 'color': #rrggbb or #rrggbbaa; channel 'rgb': #rrggbb." },
+          alpha: { type: 'number', minimum: 0, maximum: 1, description: "channel 'alpha': 0 transparent to 1 opaque." },
+          curve: CURVE,
+        },
+        required: ['path', 'animation', 'slot', 'time'],
+        additionalProperties: false,
+      },
+      annotations: EDIT,
+      apply: (doc, args) => {
+        const anim = animationOf(doc, args.animation);
+        const slot = slotIndex(doc, args.slot);
+        const channel = args.channel ?? 'color';
+        const value = slotColorValue(channel, args);
+        const keys = anim.slotTimelineMut(slot)[channel];
+        const time = roundTime(args.time);
+        const i = setKey(keys, time, value);
+        keys[i].curve = curveOf(args.curve);
+        extend(anim, time);
+        return { animation: anim.name, slot: args.slot, channel, time, value, keys: keys.length, duration: anim.duration };
+      },
+    },
+    {
+      name: 'delete_slot_color_key',
+      title: 'Delete slot color key',
+      description: 'Delete the key of a slot color channel (color, rgb or alpha) at a time in an animation. Saves the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ...base,
+          animation: NAME('Animation'),
+          slot: NAME('Slot'),
+          channel: { type: 'string', enum: SLOT_COLOR_CHANNELS, description: "'color' (RGBA, default), 'rgb' or 'alpha'." },
+          time: { type: 'number', minimum: 0 },
+        },
+        required: ['path', 'animation', 'slot', 'time'],
+        additionalProperties: false,
+      },
+      annotations: EDIT,
+      apply: (doc, args) => {
+        const anim = animationOf(doc, args.animation);
+        const channel = args.channel ?? 'color';
+        const keys = anim.slotTimeline(slotIndex(doc, args.slot))?.[channel] ?? [];
+        const i = keys.findIndex((k) => Math.abs(k.time - args.time) < SAME_TIME);
+        if (i < 0) throw new ToolError(`No ${channel} key on slot '${args.slot}' at ${args.time} s in '${anim.name}'. Keys at: ${keys.map((k) => k.time).join(', ') || 'none'}.`);
+        keys.splice(i, 1);
+        anim.prune();
+        return { animation: anim.name, slot: args.slot, channel, deleted: args.time, keysLeft: keys.length };
+      },
+    },
+    {
+      name: 'set_deform_key',
+      title: 'Set deform key',
+      description:
+        'Move mesh vertices at a time in an animation by keying their deform offsets. `moves` is a list of { index, x, y }: vertex `index` is put at world position x, y (Y up, the units of describe_mesh) at that time, measured against the pose the animation already gives there (animated bones and earlier deform keys). Other vertices keep their current deform, so several calls at one time add up. Weighted meshes are moved through each of their bones. Only meshes, not linked meshes. Find vertex indexes and positions with describe_mesh. Replaces the deform key at the same time; curve shapes the change to the next key. The animation grows to include the key. Saves the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ...base,
+          animation: NAME('Animation'),
+          slot: NAME('Slot'),
+          attachment: NAME('Mesh attachment'),
+          skin: { type: 'string', description: 'Skin that holds the mesh (default: the default skin).' },
+          time: { type: 'number', minimum: 0, description: 'Seconds.' },
+          moves: {
+            type: 'array',
+            minItems: 1,
+            description: 'Vertices to move: { index, x, y } puts vertex index at world position x, y at this time.',
+            items: { type: 'object', properties: { index: { type: 'integer', minimum: 0 }, x: { type: 'number' }, y: { type: 'number' } }, required: ['index', 'x', 'y'], additionalProperties: false },
+          },
+          curve: CURVE,
+        },
+        required: ['path', 'animation', 'slot', 'attachment', 'time', 'moves'],
+        additionalProperties: false,
+      },
+      annotations: EDIT,
+      apply: (doc, args) => {
+        const anim = animationOf(doc, args.animation);
+        const { slotIndex, att, skinName } = meshTarget(doc, args);
+        const time = roundTime(args.time);
+        const pose = poseAt(doc, anim, time, skinName);
+        const flat = pose.worldVertices(doc, slotIndex, att);
+        const count = flat.length / 2;
+        const n = att.weights ? att.weights.reduce((s, v) => s + v.length * 2, 0) : att.vertices.length;
+        const deltas = Array.from(pose.deform.get(`${slotIndex}/${att.name}`) ?? new Float64Array(n));
+        const offsets = [];
+        if (att.weights) {
+          let k = 0;
+          for (const v of att.weights) {
+            offsets.push(k);
+            k += v.length * 2;
+          }
+        }
+        const seen = new Set();
+        for (const { index, x, y } of args.moves) {
+          if (index >= count) throw new ToolError(`Vertex ${index} does not exist: '${att.name}' has ${count} vertices (0..${count - 1}).`);
+          if (seen.has(index)) throw new ToolError(`Vertex ${index} appears twice in moves.`);
+          seen.add(index);
+          const move = [x - flat[2 * index], y - flat[2 * index + 1]];
+          const local = (bone) => pose.world[bone].inverse().applyVector(move);
+          if (att.weights) {
+            let k = offsets[index];
+            for (const w of att.weights[index]) {
+              const [dx, dy] = local(w.bone);
+              deltas[k++] += dx;
+              deltas[k++] += dy;
+            }
+          } else {
+            const [dx, dy] = local(doc.slots[slotIndex].bone);
+            deltas[2 * index] += dx;
+            deltas[2 * index + 1] += dy;
+          }
+        }
+        let timeline = anim.deform.find((d) => d.slot === slotIndex && d.attachment === att.name && (d.skin ?? null) === skinName);
+        if (!timeline) anim.deform.push((timeline = { skin: skinName, slot: slotIndex, attachment: att.name, keys: [] }));
+        const i = setKey(timeline.keys, time, { offset: 0, vertices: deltas });
+        timeline.keys[i].curve = curveOf(args.curve);
+        extend(anim, time);
+        return { animation: anim.name, slot: args.slot, attachment: att.name, skin: skinName ?? 'default', time, moved: args.moves.length, keys: timeline.keys.length, duration: anim.duration };
+      },
+    },
+    {
+      name: 'delete_deform_key',
+      title: 'Delete deform key',
+      description: 'Delete the deform key of a mesh at a time in an animation. Saves the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ...base,
+          animation: NAME('Animation'),
+          slot: NAME('Slot'),
+          attachment: NAME('Mesh attachment'),
+          skin: { type: 'string', description: 'Skin that holds the mesh (default: the default skin).' },
+          time: { type: 'number', minimum: 0 },
+        },
+        required: ['path', 'animation', 'slot', 'attachment', 'time'],
+        additionalProperties: false,
+      },
+      annotations: EDIT,
+      apply: (doc, args) => {
+        const anim = animationOf(doc, args.animation);
+        const { slotIndex, att, skinName } = meshTarget(doc, args);
+        const timeline = anim.deform.find((d) => d.slot === slotIndex && d.attachment === att.name && (d.skin ?? null) === skinName);
+        const keys = timeline ? timeline.keys : [];
+        const i = keys.findIndex((k) => Math.abs(k.time - args.time) < SAME_TIME);
+        if (i < 0) throw new ToolError(`No deform key on '${att.name}' of slot '${args.slot}' at ${args.time} s in '${anim.name}'. Keys at: ${keys.map((k) => k.time).join(', ') || 'none'}.`);
+        keys.splice(i, 1);
+        anim.prune();
+        return { animation: anim.name, slot: args.slot, attachment: att.name, deleted: args.time, keysLeft: keys.length };
       },
     },
     {
